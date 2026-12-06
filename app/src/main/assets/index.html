@@ -120,6 +120,8 @@ html.device .stage { border-radius: 0; }
   box-shadow: 0 1px 0 rgb(255 255 255 / .08) inset; transition: transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s; }
 .tw.small .art { border-radius: calc(14px * var(--r)); }
 .art img.banner { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.art.pc { background: linear-gradient(150deg, #0e5a61, #06282d); box-shadow: inset 0 0 0 1px rgb(80 215 220 / .25); }
+.art.pc .pclogo { position: absolute; left: 50%; top: 50%; height: 70%; width: auto; transform: translate(-50%, -48%); }
 .art img.icon { position: absolute; left: 50%; top: 50%; height: 64%; aspect-ratio: 1; transform: translate(-50%, -50%); object-fit: contain; border-radius: 18%; }
 .art .mono { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 12px; text-align: center; font-family: var(--display); font-weight: 600; font-size: 46px; letter-spacing: -.02em; line-height: 1; color: rgb(255 255 255 / .92); }
 .tw.small .art .mono { font-size: 26px; }
@@ -362,9 +364,9 @@ const SAMPLE_APPS = [
   ["nfl","NFL","com.gotv.nflgamecenter.us.lite",234,52], ["cbs","CBS","com.cbs.tve",206,46],
   ["ytmusic","YouTube Music","com.google.android.youtube.tvmusic",338,50], ["googletv","Google TV","com.google.android.videos",186,46],
   ["media","Media Center","com.tcl.ui_mediaCenter",280,30], ["play","Play Store","com.android.vending",150,42],
-  ["tvbro","TV Bro","com.phlox.tvwebbrowser",40,52],
+  ["tvbro","TV Bro","com.phlox.tvwebbrowser",40,52], ["tvinput","TV","com.tcl.tv",200,20],
 ].map(([id, name, pkg, h, s]) => ({ id, name, pkg, h, s }));
-const SAMPLE_RECENTS = { youtube: NOW - .6*H, crunchyroll: NOW - 3*H, netflix: NOW - 20*H, espn: NOW - 27*H, mlb: NOW - 50*H, disney: NOW - 120*H };
+const SAMPLE_RECENTS = { "pc-hdmi1": NOW - .3*H, youtube: NOW - .6*H, crunchyroll: NOW - 3*H, netflix: NOW - 20*H, espn: NOW - 27*H, mlb: NOW - 50*H, disney: NOW - 120*H };
 const hashHue = s => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
 const KNOWN = Object.fromEntries(SAMPLE_APPS.map(a => [a.pkg, a]));
 const TV = {
@@ -433,7 +435,6 @@ function merge(saved) {
 }
 let cfg = merge(store.get("cfg", null));
 const mergeRecents = (a, b) => { const o = { ...a }; for (const [k, t] of Object.entries(b || {})) o[k] = Math.max(o[k] || 0, t); return o; };
-let lastUsed = AND ? mergeRecents(store.get("recents", {}), TV.recents()) : store.get("recents", SAMPLE_RECENTS);
 function syncInputs() {
   const list = TV.inputs(); if (!list) return;
   for (const p of cfg.ports) { const n = (p.label.match(/\d+/) || [])[0];
@@ -441,7 +442,15 @@ function syncInputs() {
 }
 function save() { if (!store.set("cfg", cfg)) toast("Couldn't save. Storage is full, try a smaller image."); store.set("recents", lastUsed); }
 
-const apps = TV.apps();
+// The TV's own input app (label "TV") shows up in Recently used whenever an
+// HDMI input was on screen. Show it as the PC on HDMI 1 instead.
+const PC_ID = "pc-hdmi1";
+const isTvApp = a => /^tv$/i.test(String(a.name || "").trim());
+const rawApps = TV.apps();
+const tvPkgs = rawApps.filter(isTvApp).map(a => a.pkg);
+const apps = rawApps.map(a => isTvApp(a) ? { ...a, id: PC_ID, name: "PC – HDMI 1", h: 185, s: 62, pc: true, banner: null } : a);
+let lastUsed = AND ? mergeRecents(store.get("recents", {}), TV.recents()) : store.get("recents", SAMPLE_RECENTS);
+for (const k of Object.keys(lastUsed)) if (k === "tvinput" || tvPkgs.includes(k)) { lastUsed[PC_ID] = Math.max(lastUsed[PC_ID] || 0, lastUsed[k]); delete lastUsed[k]; }
 const byId = Object.fromEntries(apps.map(a => [a.id, a]));
 const ACCENTS = { amber: "#f0b27a", ice: "#9fd0ff", mint: "#8fe3c0", rose: "#f5a6c4" };
 const CORNERS = { rounded: 1, soft: .6, square: .2 };
@@ -468,13 +477,14 @@ const portLine = p => `${p.label}${p.earc ? " (eARC)" : ""} – ${portName(p)}`;
 const sectionOf = id => cfg.sections.find(s => s.apps.includes(id));
 function rel(node, root) { let x = 0, y = 0, e = node; while (e && e !== root) { x += e.offsetLeft; y += e.offsetTop; e = e.offsetParent; } return { x, y, w: node.offsetWidth, h: node.offsetHeight }; }
 function artHTML(a) {
+  if (a.pc) return PC_LOGO;
   const big = cfg.logos[a.id] || a.banner;
   if (big) return `<img class="banner" src="${esc(big)}" alt="">`;
   if (a.icon) return `<img class="icon" src="${esc(a.icon)}" alt="">`;
   return `<span class="mono">${esc(a.name)}</span>`;
 }
 function tile(a, size) {
-  const t = el("div", "tw " + size, `<div class="art">${artHTML(a)}<span class="sheen"></span></div><div class="cap">${esc(a.name)}</div>`);
+  const t = el("div", "tw " + size, `<div class="art${a.pc ? " pc" : ""}">${artHTML(a)}<span class="sheen"></span></div><div class="cap">${esc(a.name)}</div>`);
   t.style.setProperty("--th", a.h); t.style.setProperty("--ts", a.s + "%"); return t;
 }
 const JACK = `<span class="jack"></span>`;
@@ -657,6 +667,7 @@ function activate() {
   if (it.kind === "game") { const w = watchOn(it.data); if (w) return openApp(w.app); return toast(it.data.nets[0] ? `${it.data.nets[0]} has no app on this TV` : "No TV listing yet"); }
 }
 function openApp(a, run, msg) {
+  if (a.pc && !run) { run = () => TV.input(portById("hdmi1") || { label: "HDMI 1" }); msg = msg || "The PC on HDMI 1 would show now."; }
   const L = el("div", "layer launch", `<div><h2>${esc(a.name)}</h2><p>Opening…</p><div class="bar"><i></i></div></div>`);
   L.style.setProperty("--th", a.h); L.style.setProperty("--ts", a.s + "%");
   openLayer(L, "app"); ringOff(); requestAnimationFrame(() => requestAnimationFrame(() => L.classList.add("go")));
